@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CircleHelp, Download, Image, Layers3, LayoutGrid, LockKeyhole, PanelTop, ShoppingBag, Sparkles } from 'lucide-react';
+import { ChevronDown, CircleHelp, Download, FolderOpen, Image, Layers3, LayoutGrid, LockKeyhole, PanelTop, ShoppingBag, Sparkles } from 'lucide-react';
 import { Stage } from './Board';
 import { BatchCropModal } from './BatchCropModal';
 import type { CropBatch } from './BatchCropModal';
+import { BoardLibraryModal, SaveBoardModal } from './BoardLibraryDialogs';
+import type { SavedBoard } from './boardLibrary';
 import { dollTemplateBoard } from './dollTemplates';
 import type { DollTemplate } from './dollTemplates';
 import { ActivationModal, Dialog, ExportModal } from './Dialogs';
@@ -27,6 +29,7 @@ const localFile = /\.(png|jpe?g|webp)$/i;
 
 export function App() {
   const { board, commit, undo, redo, canUndo, canRedo } = useHistory(initialBoard);
+  const [zoom, setZoom] = useState(1);
   const [tab, setTab] = useState<Tab>('bag');
   const [drawer, setDrawer] = useState(false);
   const [art, setArt] = useState<Art[]>(SAMPLE_ART);
@@ -34,8 +37,9 @@ export function App() {
   const [spec, setSpec] = useState<Spec>(SPECS[0]);
   const [selectedId, setSelectedId] = useState<string>();
   const [message, setMessage] = useState('');
-  const urls = useRef(new Set<string>());
-  const [modal, setModal] = useState<'activation' | 'clear' | 'tally' | 'export' | 'batch-crop'>();
+  const stageRef = useRef<HTMLElement>(null);
+  const imagesByUrl = useRef(new Map<string, Blob>());
+  const [modal, setModal] = useState<'activation' | 'clear' | 'tally' | 'export' | 'batch-crop' | 'save-board' | 'library'>();
   const [template, setTemplate] = useState<DollTemplate>();
   const { isActivated, activate } = useActivation();
   const pending = useRef<() => void>();
@@ -57,9 +61,9 @@ export function App() {
   const outside = board.pieces.filter((piece) => outsideSafe(piece, board)).length;
 
   useEffect(() => {
-    const retained = urls.current;
+    const retained = imagesByUrl.current;
     return () => {
-      for (const url of retained) URL.revokeObjectURL(url);
+      for (const url of retained.keys()) URL.revokeObjectURL(url);
       retained.clear();
     };
   }, []);
@@ -89,8 +93,40 @@ export function App() {
 
   function storeFile(file: Blob) {
     const url = URL.createObjectURL(file);
-    urls.current.add(url);
+    imagesByUrl.current.set(url, file);
     return url;
+  }
+
+  async function readImage(url: string) {
+    const local = imagesByUrl.current.get(url);
+    if (local) return local;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Could not read the image');
+    return response.blob();
+  }
+
+  function loadBoard(design: SavedBoard) {
+    const existing = new Map(art.map((asset) => [asset.id, asset]));
+    const restored = design.art.map(({ image, ...asset }) => {
+      const current = existing.get(asset.id);
+      if (current && imagesByUrl.current.has(current.url)) return current;
+      return { ...asset, url: storeFile(image) };
+    });
+    const restoredIds = new Set(restored.map(({ id }) => id));
+    setArt((current) => [...restored, ...current.filter(({ id }) => !restoredIds.has(id))]);
+    const background = design.background && storeFile(design.background);
+    commit(() => ({ ...design.board, background }));
+    setZoom(design.zoom);
+    setSpec(design.spec);
+    setActiveArt(design.activeArt);
+    setSelectedId(undefined);
+    setDrawer(false);
+    closeModal();
+    setMessage('已加载痛板方案');
+    requestAnimationFrame(() => {
+      stageRef.current?.focus({ preventScroll: true });
+      stageRef.current?.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   async function uploadImages(files: File[], background = false) {
@@ -109,7 +145,7 @@ export function App() {
         return { id: makeId(), name: file.name.replace(localFile, ''), url };
       } catch {
         URL.revokeObjectURL(url);
-        urls.current.delete(url);
+        imagesByUrl.current.delete(url);
         return null;
       }
     }));
@@ -263,7 +299,8 @@ export function App() {
             </nav>
             <div className="settings-body">{renderSettings()}</div>
           </aside>
-          <Stage board={board} art={art} selected={selected} onSelect={setSelectedId} onMove={move}
+          <Stage board={board} art={art} selected={selected} zoom={zoom} stageRef={stageRef} onZoom={setZoom} onSave={() => setModal('save-board')}
+            onSelect={setSelectedId} onMove={move}
             canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo} onDuplicate={duplicate}
             onRotate={() => selected && move(keepVisible({ ...selected, angle: (selected.angle + 15) % 360 }, board))}
             onRaise={() => selected && update({ pieces: [...board.pieces.filter(({ id }) => id !== selected.id), selected] })}
@@ -279,6 +316,9 @@ export function App() {
         <footer className="page-footer">
           <span><CircleHelp size={14} /> 所有图片仅在当前浏览器中处理</span>
           {board.safe && outside > 0 && <span className="outside-warning" role="status">{outside} 个谷子超出安全扎板区</span>}
+          <button type="button" className="library-trigger library-entry" onClick={() => setModal('library')}>
+            <FolderOpen size={15} />我的痛板库
+          </button>
         </footer>
       </main>
       {modal === 'tally' && <Dialog title="食量统计" onClose={closeModal}>
@@ -312,6 +352,9 @@ export function App() {
       </Dialog>}
       {modal === 'batch-crop' && <BatchCropModal onClose={closeModal} onComplete={addCroppedArt} />}
       {modal === 'export' && <ExportModal board={board} art={art} onClose={closeModal} />}
+      {modal === 'save-board' && <SaveBoardModal snapshot={{ board, art, zoom, activeArt, spec }} readImage={readImage}
+        onClose={closeModal} onSaved={() => setModal('library')} />}
+      {modal === 'library' && <BoardLibraryModal onClose={closeModal} onLoad={loadBoard} />}
       {message && <div className="toast" role="status">{message}</div>}
     </>
   );

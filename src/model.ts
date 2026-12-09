@@ -178,7 +178,8 @@ export function describeSpec(spec: Spec) {
   return doll ? `${doll.name} · ${dimensions}` : dimensions;
 }
 
+const idPrefix = crypto.getRandomValues(new Uint32Array(2)).join('-');
 let nextId = 0;
 export function makeId() {
-  return `local-${++nextId}`;
+  return `local-${idPrefix}-${++nextId}`;
 }

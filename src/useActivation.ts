@@ -2,7 +2,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { useState } from 'react';
 
 const ACTIVATION_KEY = 'itabag-studio-activated-v2';
-const DEV_ACTIVATION_KEY = 'itabag-studio-activated-dev';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
 let client: SupabaseClient | undefined;
@@ -38,8 +37,7 @@ async function verifyAndUse(code: string): Promise<ActivationResult> {
 export function useActivation() {
   const [isActivated, setActivated] = useState(() => {
     try {
-      return localStorage.getItem(ACTIVATION_KEY) === 'true'
-        || (import.meta.env.DEV && localStorage.getItem(DEV_ACTIVATION_KEY) === 'true');
+      return localStorage.getItem(ACTIVATION_KEY) === 'true';
     } catch {
       return false;
     }
@@ -48,12 +46,11 @@ export function useActivation() {
   async function activate(rawCode: string): Promise<ActivationResult> {
     const code = rawCode.trim().toUpperCase();
     if (!code) return 'invalid';
-    const isDevCode = import.meta.env.DEV && code === 'ITABAG2026';
-    const result = isDevCode ? 'success' : await verifyAndUse(code);
+    const result = await verifyAndUse(code);
     if (result === 'success') {
       setActivated(true);
       try {
-        localStorage.setItem(isDevCode ? DEV_ACTIVATION_KEY : ACTIVATION_KEY, 'true');
+        localStorage.setItem(ACTIVATION_KEY, 'true');
       } catch {
         // Activation remains available for this session if storage is blocked.
       }

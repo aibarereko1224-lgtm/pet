@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { Copy, Layers, Minus, Plus, RotateCcw, RotateCw, Scan, Trash2 } from 'lucide-react';
+import type { CSSProperties, Dispatch, PointerEvent, ReactNode, Ref, SetStateAction } from 'react';
+import { Copy, Layers, Minus, Plus, RotateCcw, RotateCw, Save, Scan, Trash2 } from 'lucide-react';
 import { boardSurface, clamp, describeSpec, gradientCss, keepVisible, safeBounds } from './model';
 import type { Art, BoardState, Piece } from './model';
 
@@ -68,6 +68,10 @@ interface StageProps {
   board: BoardState;
   art: Art[];
   selected?: Piece;
+  zoom: number;
+  stageRef: Ref<HTMLElement>;
+  onZoom: Dispatch<SetStateAction<number>>;
+  onSave: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onSelect: (id?: string) => void;
@@ -110,10 +114,9 @@ function Ruler({ length, scale, vertical = false }: { length: number; scale: num
 }
 
 export function Stage(props: StageProps) {
-  const { board, art, selected, onSelect, onMove } = props;
+  const { board, art, selected, zoom, onZoom, onSelect, onMove } = props;
   const viewport = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState({ width: 500, height: 420 });
-  const [zoom, setZoom] = useState(1);
   const [preview, setPreview] = useState<Piece>();
   const previewRef = useRef<Piece>();
   const [guides, setGuides] = useState<{ x: boolean; y: boolean }>();
@@ -143,11 +146,11 @@ export function Stage(props: StageProps) {
     const element = viewport.current!;
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
-      setZoom((current) => clamp(current * Math.exp(-event.deltaY * 0.002), 0.5, 3));
+      onZoom((current) => clamp(current * Math.exp(-event.deltaY * 0.002), 0.5, 3));
     };
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
-  }, []);
+  }, [onZoom]);
 
   function clearDrag() {
     drag.current = undefined;
@@ -194,7 +197,7 @@ export function Stage(props: StageProps) {
       if (pinch.current) {
         const { distance, zoom: startZoom } = pinch.current;
         const next = touchDistance();
-        if (next) setZoom(clamp(startZoom * next / distance, 0.5, 3));
+        if (next) onZoom(clamp(startZoom * next / distance, 0.5, 3));
         return;
       }
     }
@@ -230,17 +233,20 @@ export function Stage(props: StageProps) {
   }
 
   return (
-    <section className="stage" aria-label="排版工作区">
+    <section className="stage" ref={props.stageRef} tabIndex={-1} aria-label="排版工作区">
       <div className="stage-bar">
-        <h2><span className="live-dot" />排版画布</h2>
+        <div className="stage-heading">
+          <h2><span className="live-dot" />排版画布</h2>
+          <button type="button" className="library-trigger" onClick={props.onSave}><Save size={14} />保存方案</button>
+        </div>
         <div className="zoom-tools">
           <IconButton label="撤销" onClick={props.onUndo} disabled={!props.canUndo}><RotateCcw size={15} /></IconButton>
           <IconButton label="重做" onClick={props.onRedo} disabled={!props.canRedo}><RotateCw size={15} /></IconButton>
           <span className="tool-divider" />
-          <IconButton label="缩小" onClick={() => setZoom(clamp(zoom - 0.1, 0.5, 3))} disabled={zoom <= 0.5}><Minus size={15} /></IconButton>
+          <IconButton label="缩小" onClick={() => onZoom(clamp(zoom - 0.1, 0.5, 3))} disabled={zoom <= 0.5}><Minus size={15} /></IconButton>
           <span className="zoom-value" aria-label="当前缩放">{Math.round(zoom * 100)}%</span>
-          <IconButton label="放大" onClick={() => setZoom(clamp(zoom + 0.1, 0.5, 3))} disabled={zoom >= 3}><Plus size={15} /></IconButton>
-          <IconButton label="适应画布" onClick={() => setZoom(1)}><Scan size={15} /></IconButton>
+          <IconButton label="放大" onClick={() => onZoom(clamp(zoom + 0.1, 0.5, 3))} disabled={zoom >= 3}><Plus size={15} /></IconButton>
+          <IconButton label="适应画布" onClick={() => onZoom(1)}><Scan size={15} /></IconButton>
         </div>
       </div>
       <div className="viewport" ref={viewport} onPointerDown={pointerDown} onPointerMove={pointerMove}

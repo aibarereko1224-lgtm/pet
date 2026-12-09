@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Download, KeyRound, X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { ExportArtwork, renderPng } from './export';
 import type { Art, BoardState } from './model';
 import type { ActivationResult } from './useActivation';
@@ -70,8 +70,7 @@ export function ActivationModal({ onActivate, onClose }: {
   return (
     <Dialog title="激活 ItaBag Studio" busy={checking} onClose={() => { if (!inFlight.current) onClose(); }}>
       <form className="dialog-body" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <p>输入激活码，解锁智能铺满与高清导出。</p>
-        {import.meta.env.DEV && <p className="activation-hint"><KeyRound size={15} />开发测试码 <strong>ITABAG2026</strong></p>}
+        <p>请输入购买后获取的专属激活码，解锁智能铺满与高清导出。</p>
         <label className="field-label">激活码
           <input className="dialog-input" autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false}
             value={code} onChange={(event) => { setCode(event.target.value); setError(undefined); }} required
