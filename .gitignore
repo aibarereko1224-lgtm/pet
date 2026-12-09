@@ -1,3 +1,8 @@
 node_modules/
 dist/
 .vite/
+.env
+.env.*
+!.env.example
+codes.sql
+xhs_cards.txt

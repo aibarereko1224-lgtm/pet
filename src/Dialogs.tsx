@@ -3,9 +3,10 @@ import type { ReactNode } from 'react';
 import { Download, KeyRound, X } from 'lucide-react';
 import { ExportArtwork, renderPng } from './export';
 import type { Art, BoardState } from './model';
+import type { ActivationResult } from './useActivation';
 
-export function Dialog({ title, children, onClose, className }: {
-  title: string; children: ReactNode; onClose: () => void; className?: string;
+export function Dialog({ title, children, onClose, className, busy = false }: {
+  title: string; children: ReactNode; onClose: () => void; className?: string; busy?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -26,11 +27,11 @@ export function Dialog({ title, children, onClose, className }: {
   }, []);
   return (
     <dialog className={className ? `dialog ${className}` : 'dialog'} ref={dialog} aria-labelledby={titleId} aria-modal="true"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
-      onClick={(event) => { if (event.target === dialog.current) onClose(); }}>
+      onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+      onClick={(event) => { if (!busy && event.target === dialog.current) onClose(); }}>
       <div className="dialog-card">
         <div className="dialog-heading"><h2 id={titleId}>{title}</h2>
-          <button className="icon-button" aria-label="关闭" onClick={onClose}><X size={18} /></button>
+          <button className="icon-button" aria-label="关闭" disabled={busy} onClick={onClose}><X size={18} /></button>
         </div>
         {children}
       </div>
@@ -38,39 +39,48 @@ export function Dialog({ title, children, onClose, className }: {
   );
 }
 
-const ACTIVATION_KEY = 'itabag-studio-activated';
+const ACTIVATION_ERRORS = {
+  invalid: '激活码无效或使用次数已用完。',
+  unavailable: '暂时无法连接激活服务，请稍后重试。',
+  'not-configured': '激活服务尚未配置，请联系站点管理员。',
+};
 
-export function useActivation() {
-  const [isActivated, setActivated] = useState(() => {
-    try { return localStorage.getItem(ACTIVATION_KEY) === 'true'; }
-    catch { return false; }
-  });
+export function ActivationModal({ onActivate, onClose }: {
+  onActivate: (code: string) => Promise<ActivationResult>;
+  onClose: () => void;
+}) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<keyof typeof ACTIVATION_ERRORS>();
+  const [checking, setChecking] = useState(false);
+  const inFlight = useRef(false);
 
-  function activate(code: string) {
-    if (code.trim().toUpperCase() !== 'ITABAG2026') return false;
-    setActivated(true);
-    try { localStorage.setItem(ACTIVATION_KEY, 'true'); }
-    catch { /* Session activation remains available when storage is blocked. */ }
-    return true;
+  async function submit() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setChecking(true);
+    setError(undefined);
+    const result = await onActivate(code);
+    inFlight.current = false;
+    if (result !== 'success') {
+      setChecking(false);
+      setError(result);
+    }
   }
 
-  return { isActivated, activate };
-}
-
-export function ActivationModal({ onActivate, onClose }: { onActivate: (code: string) => boolean; onClose: () => void }) {
-  const [code, setCode] = useState('');
-  const [error, setError] = useState(false);
   return (
-    <Dialog title="激活 ItaBag Studio" onClose={onClose}>
-      <form className="dialog-body" onSubmit={(event) => { event.preventDefault(); setError(!onActivate(code)); }}>
+    <Dialog title="激活 ItaBag Studio" busy={checking} onClose={() => { if (!inFlight.current) onClose(); }}>
+      <form className="dialog-body" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <p>输入激活码，解锁智能铺满与高清导出。</p>
-        <p className="activation-hint"><KeyRound size={15} />测试码 <strong>ITABAG2026</strong></p>
+        {import.meta.env.DEV && <p className="activation-hint"><KeyRound size={15} />开发测试码 <strong>ITABAG2026</strong></p>}
         <label className="field-label">激活码
           <input className="dialog-input" autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false}
-            value={code} onChange={(event) => { setCode(event.target.value); setError(false); }} required aria-invalid={error} />
+            value={code} onChange={(event) => { setCode(event.target.value); setError(undefined); }} required
+            disabled={checking} aria-invalid={error === 'invalid'} />
         </label>
-        {error && <p className="dialog-error" role="alert">激活码有误，请核对后再试。</p>}
-        <button className="primary dialog-submit" type="submit">激活并继续</button>
+        {error && <p className="dialog-error" role="alert">{ACTIVATION_ERRORS[error]}</p>}
+        <button className="primary dialog-submit" type="submit" disabled={checking}>
+          {checking ? '正在校验…' : '激活并继续'}
+        </button>
       </form>
     </Dialog>
   );

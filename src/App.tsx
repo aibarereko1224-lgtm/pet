@@ -5,7 +5,8 @@ import { BatchCropModal } from './BatchCropModal';
 import type { CropBatch } from './BatchCropModal';
 import { dollTemplateBoard } from './dollTemplates';
 import type { DollTemplate } from './dollTemplates';
-import { ActivationModal, Dialog, ExportModal, useActivation } from './Dialogs';
+import { ActivationModal, Dialog, ExportModal } from './Dialogs';
+import { useActivation } from './useActivation';
 import { BAG_PRESETS, initialBoard, keepVisible, outsideSafe, makeId, SAMPLE_ART, SPECS } from './model';
 import type { Art, BoardState, Piece, Spec } from './model';
 import { BagPanel, Gallery, SpecControls, Tally } from './Panels';
@@ -292,12 +293,13 @@ export function App() {
             <button className="primary destructive" onClick={() => { clearBoard(); closeModal(); }}>确认清空</button></div>
         </div>
       </Dialog>}
-      {modal === 'activation' && <ActivationModal onClose={closeModal} onActivate={(code) => {
-        if (!activate(code)) return false;
+      {modal === 'activation' && <ActivationModal onClose={closeModal} onActivate={async (code) => {
+        const result = await activate(code);
+        if (result !== 'success') return result;
         const action = pending.current;
         closeModal();
         action?.();
-        return true;
+        return result;
       }} />}
       {template && <Dialog title={`套用「${template.name}」模板？`} onClose={() => setTemplate(undefined)}>
         <div className="dialog-body">
