@@ -219,6 +219,20 @@ button.piece:active { cursor:grabbing; }
 .spacing span { display:flex; justify-content:space-between; }
 .spacing output { font-variant-numeric:tabular-nums; font-weight:700; }
 .spacing input { width:100%; accent-color:#648970; }
+.fill-art-header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 7px; color:#516450; font-size:11px; }
+.fill-art-header > span,.fill-art-header output { white-space:nowrap; }
+.fill-art-header output { color:var(--leaf-dark); font-weight:700; font-variant-numeric:tabular-nums; }
+.fill-selection-actions { display:flex; gap:3px; margin-left:auto; }
+.fill-selection-actions button { min-height:32px; padding:0 6px; border-radius:6px; color:#3e634b; font-weight:650; }
+.fill-selection-actions button:enabled:hover { background:#e9f1e7; }
+.fill-art-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(45px,1fr)); gap:5px; max-height:172px; overflow-y:auto; padding:3px; margin:3px -3px 9px; }
+.fill-art-card { position:relative; border:2px solid transparent; padding:3px; }
+.fill-art-card[aria-pressed=true] { border-color:#4b795b; background:#e8f1e6; }
+.fill-art-card:focus-visible { outline-offset:-2px; outline-color:#224c39; }
+.fill-art-check { position:absolute; top:3px; right:3px; display:grid; place-items:center; width:17px; height:17px; border:1px solid #fff; border-radius:50%; background:#315b43; color:#fff; }
+.fill-order { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; padding:3px; margin-bottom:9px; border-radius:8px; background:#edf0e8; }
+.fill-order button { min-height:33px; border-radius:6px; color:#5f715e; font-size:11px; font-weight:650; }
+.fill-order button[aria-pressed=true] { background:#fffefa; color:#345a42; box-shadow:0 1px 3px #344c351a; }
 .layout-actions { display:grid; gap:7px; }
 .layout-actions button { display:flex; align-items:center; gap:8px; border-radius:8px; border:1px solid #e4eadf; min-height:38px; padding:0 10px; text-align:left; background:#f1f5ee; color:#4d6f56; font-size:12px; font-weight:600; }
 .layout-actions button:hover:enabled { background:#e5eee1; }

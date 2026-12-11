@@ -15,7 +15,7 @@ import type { Art, BoardState, Piece, Spec } from './model';
 import { BagPanel, Gallery, SpecControls, Tally } from './Panels';
 import type { TallyLine } from './Panels';
 import { fillBoard, MAX_FILL_PIECES, mirrorBoard } from './layout';
-import type { FillMode } from './layout';
+import type { FillMode, FillOrder } from './layout';
 import { SmartPanel } from './SmartPanel';
 import { useHistory } from './useHistory';
 import { useWorkspaceAutosave } from './useWorkspaceAutosave';
@@ -105,6 +105,7 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
   const [drawer, setDrawer] = useState(false);
   const [art, setArt] = useState(initial.art);
   const [activeArt, setActiveArt] = useState(initial.activeArt);
+  const [fillArtIds, setFillArtIds] = useState<string[]>();
   const [spec, setSpec] = useState(initial.spec);
   const [selectedId, setSelectedId] = useState<string>();
   const [message, setMessage] = useState(initial.canPersist ? '' : '本地存储暂不可用，刷新页面可重试。');
@@ -182,6 +183,7 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
     setZoom(design.zoom);
     setSpec(design.spec);
     setActiveArt(design.activeArt);
+    setFillArtIds(undefined);
     setSelectedId(undefined);
     setDrawer(false);
     closeModal();
@@ -228,6 +230,7 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
     }));
     setArt((current) => [...images, ...current]);
     setActiveArt(images[0].id);
+    setFillArtIds(images.map(({ id }) => id));
     setTab('art');
     setDrawer(true);
     closeModal();
@@ -278,9 +281,14 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
     setSelectedId(undefined);
   }
 
-  function applyFill(mode: FillMode, spacing: number) {
-    const pieceSpec = art.find(({ id }) => id === activeArt)?.spec ?? spec;
-    const pieces = fillBoard(board, pieceSpec, activeArt, spacing, mode);
+  function changeFillSelection(ids: string[]) {
+    setFillArtIds(ids);
+    if (ids.length === 1) setActiveArt(ids[0]);
+  }
+
+  function applyFill(artwork: Art[], mode: FillMode, spacing: number, order: FillOrder) {
+    const materials = artwork.map((image) => ({ artId: image.id, spec: image.spec ?? spec }));
+    const pieces = fillBoard(board, materials, spacing, mode, order);
     if (!pieces) {
       setMessage(`单次铺满最多 ${MAX_FILL_PIECES} 个谷子，请增大间距或规格。`);
       return;
@@ -292,6 +300,7 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
     update({ pieces });
     setSelectedId(undefined);
     setDrawer(false);
+    if (pieces.length < artwork.length) setMessage(`安全扎板区可放 ${pieces.length} 个谷子，部分柄图未排入。`);
   }
 
   function applyMirror() {
@@ -326,11 +335,19 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
       <section className="control-section"><h3>谷子规格</h3><SpecControls spec={spec} setSpec={setSpec} /></section>
       <div className="mobile-gallery">{gallery}</div>
     </div>;
-    if (tab === 'layout') return <SmartPanel art={art} active={activeArt} spec={spec} setSpec={setSpec} onPick={setActiveArt}
-      onFill={(mode, spacing) => requireActivation(() => applyFill(mode, spacing))}
-      onMirror={applyMirror} onClear={() => setModal('clear')}
-      onTemplate={(choice) => { if (board.pieces.length) setTemplate(choice); else applyTemplate(choice); }}
-      hasPieces={board.pieces.length > 0} />;
+    if (tab === 'layout') {
+      const byId = new Map(art.map((image) => [image.id, image]));
+      const ids = fillArtIds ?? [byId.has(activeArt) ? activeArt : art[0]?.id];
+      const selectedArt = ids.flatMap((id) => {
+        const image = id === undefined ? undefined : byId.get(id);
+        return image ? [image] : [];
+      });
+      return <SmartPanel art={art} selectedArt={selectedArt} spec={spec} setSpec={setSpec} onSelectionChange={changeFillSelection}
+        onFill={(mode, spacing, order) => requireActivation(() => applyFill(selectedArt, mode, spacing, order))}
+        onMirror={applyMirror} onClear={() => setModal('clear')}
+        onTemplate={(choice) => { if (board.pieces.length) setTemplate(choice); else applyTemplate(choice); }}
+        hasPieces={board.pieces.length > 0} />;
+    }
     return <BagPanel board={board} onPreset={selectPreset}
       onDimension={(axis, value) => {
         if (value !== board[axis]) resize('custom', axis === 'width' ? value : board.width, axis === 'height' ? value : board.height);
