@@ -47,6 +47,7 @@ button svg, .panel-title svg, .preset-tip svg { flex-shrink:0; }
 .tabs button { font-size:11px; min-height:37px; border-radius:7px; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:3px; color:#697468; white-space:nowrap; }
 .tabs button:hover { color:var(--leaf-dark); }
 .tabs button[data-active=true] { background:#fffefa; color:#4b7357; font-weight:700; box-shadow:0 1px 5px #303d2530; }
+.tabs .mobile-library-trigger { display:none; }
 .panel-content { padding:16px; }
 .panel-content h3 { font-size:13px; font-weight:750; letter-spacing:.03em; }
 .control-section + .control-section { margin-top:16px; padding-top:15px; border-top:1px solid var(--line); }
@@ -178,7 +179,6 @@ button.piece:active { cursor:grabbing; }
 .stage-footer { display:flex; justify-content:space-between; padding:10px 14px; border-top:1px solid var(--line); font-size:11px; color:#6c786b; }
 .page-footer { display:flex; flex-wrap:wrap; align-items:center; min-height:45px; color:#758074; font-size:11px; gap:6px 10px; padding:5px 0; }
 .page-footer span { display:inline-flex; align-items:center; gap:5px; }
-.library-entry { margin-left:auto; min-height:33px; }
 .outside-warning { color:#98614d; }
 .mobile-gallery { display:none; }
 .settings-drawer-toggle { display:none; }
@@ -204,9 +204,11 @@ button.piece:active { cursor:grabbing; }
   .settings-drawer-toggle:focus-visible { outline-offset:-2px; }
   .settings-body { max-height:0; visibility:hidden; overflow:hidden; }
   .drawer-open .settings-body { visibility:visible; max-height:48vh; max-height:48dvh; overflow:auto; }
-  .settings .tabs { order:1; margin:0; border-radius:0; border-top:1px solid var(--line); padding:5px 10px; background:#fffefa; gap:8px; }
+  .settings .tabs { order:1; margin:0; border-radius:0; border-top:1px solid var(--line); padding:5px 10px; background:#fffefa; gap:8px; grid-template-columns:repeat(4,minmax(0,1fr)); }
   .tabs button { flex-direction:column; gap:3px; min-height:44px; font-size:10px; }
   .tabs button[data-active=true] { background:#edf2e9; box-shadow:none; }
+  .tabs .mobile-library-trigger { display:flex; }
+  .stage-library-trigger { display:none; }
   .mobile-gallery { display:block; margin-top:12px; }
   .gallery-list { grid-template-columns:repeat(6,minmax(0,1fr)); }
   .hex-field input { font-size:16px; }

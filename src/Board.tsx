@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, PointerEvent, ReactNode, Ref, SetStateAction } from 'react';
-import { Copy, Layers, Minus, Plus, RotateCcw, RotateCw, Save, Scan, Trash2 } from 'lucide-react';
+import { Copy, FolderOpen, Layers, Minus, Plus, RotateCcw, RotateCw, Save, Scan, Trash2 } from 'lucide-react';
 import { boardSurface, clamp, describeSpec, gradientCss, keepVisible, safeBounds } from './model';
 import type { Art, BoardState, Piece } from './model';
 
@@ -72,6 +72,7 @@ interface StageProps {
   stageRef: Ref<HTMLElement>;
   onZoom: Dispatch<SetStateAction<number>>;
   onSave: () => void;
+  onOpenLibrary: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onSelect: (id?: string) => void;
@@ -238,6 +239,9 @@ export function Stage(props: StageProps) {
         <div className="stage-heading">
           <h2><span className="live-dot" />排版画布</h2>
           <button type="button" className="library-trigger" onClick={props.onSave}><Save size={14} />保存方案</button>
+          <button type="button" className="library-trigger stage-library-trigger" aria-haspopup="dialog" onClick={props.onOpenLibrary}>
+            <FolderOpen size={14} />我的痛板库
+          </button>
         </div>
         <div className="zoom-tools">
           <IconButton label="撤销" onClick={props.onUndo} disabled={!props.canUndo}><RotateCcw size={15} /></IconButton>

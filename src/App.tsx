@@ -122,6 +122,10 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
     setModal(undefined);
   }
 
+  function openLibrary() {
+    setModal('library');
+  }
+
   function requireActivation(action: () => void) {
     if (isActivated) action();
     else {
@@ -378,13 +382,17 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
               aria-label={drawer ? '收起排版设置，预览画布' : '展开排版设置'} onClick={toggleSettingsDrawer}>
               <span><ChevronDown size={17} aria-hidden="true" /></span>
             </button>
-            <nav className="tabs" aria-label="排版设置分类">
+            <nav className="tabs" aria-label="工作区导航">
               {TABS.map(({ key, name, icon: Icon }) => <button key={key} aria-pressed={tab === key} data-active={tab === key}
                 onClick={() => { setTab(key); setDrawer((shown) => tab !== key || !shown); }}><Icon size={15} />{name}</button>)}
+              <button type="button" className="mobile-library-trigger" aria-haspopup="dialog" onClick={openLibrary}>
+                <FolderOpen size={15} />我的痛板库
+              </button>
             </nav>
             <div id="settings-body" className="settings-body">{renderSettings()}</div>
           </aside>
-          <Stage board={board} art={art} selected={selected} zoom={zoom} stageRef={stageRef} onZoom={setZoom} onSave={() => setModal('save-board')}
+          <Stage board={board} art={art} selected={selected} zoom={zoom} stageRef={stageRef} onZoom={setZoom}
+            onSave={() => setModal('save-board')} onOpenLibrary={openLibrary}
             onSelect={setSelectedId} onMove={move}
             canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo} onDuplicate={duplicate}
             onRotate={() => selected && move(keepVisible({ ...selected, angle: (selected.angle + 15) % 360 }, board))}
@@ -401,9 +409,6 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
         <footer className="page-footer">
           <span><CircleHelp size={14} /> 所有图片仅在当前浏览器中处理</span>
           {board.safe && outside > 0 && <span className="outside-warning" role="status">{outside} 个谷子超出安全扎板区</span>}
-          <button type="button" className="library-trigger library-entry" onClick={() => setModal('library')}>
-            <FolderOpen size={15} />我的痛板库
-          </button>
         </footer>
       </main>
       {modal === 'tally' && <Dialog title="食量统计" onClose={closeModal}>
@@ -438,7 +443,7 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
       {modal === 'batch-crop' && <BatchCropModal onClose={closeModal} onComplete={addCroppedArt} />}
       {modal === 'export' && <ExportModal board={board} art={art} onClose={closeModal} />}
       {modal === 'save-board' && <SaveBoardModal snapshot={{ board, art, zoom, activeArt, spec }} readImage={readImage}
-        onClose={closeModal} onSaved={() => setModal('library')} />}
+        onClose={closeModal} onSaved={openLibrary} />}
       {modal === 'library' && <BoardLibraryModal onClose={closeModal} onLoad={loadBoard} />}
       {message && <div className="toast" role="status">{message}</div>}
     </>
