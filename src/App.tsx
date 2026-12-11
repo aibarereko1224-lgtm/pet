@@ -3,8 +3,9 @@ import { ChevronDown, CircleHelp, Download, FolderOpen, Image, Layers3, LayoutGr
 import { Stage } from './Board';
 import { BatchCropModal } from './BatchCropModal';
 import type { CropBatch } from './BatchCropModal';
+import { readLocalWorkspace } from './boardLibrary';
 import { BoardLibraryModal, SaveBoardModal } from './BoardLibraryDialogs';
-import type { SavedBoard } from './boardLibrary';
+import type { BoardSnapshot, LocalWorkspace, SavedBoard } from './boardLibrary';
 import { dollTemplateBoard } from './dollTemplates';
 import type { DollTemplate } from './dollTemplates';
 import { ActivationModal, Dialog, ExportModal } from './Dialogs';
@@ -17,6 +18,7 @@ import { fillBoard, MAX_FILL_PIECES, mirrorBoard } from './layout';
 import type { FillMode } from './layout';
 import { SmartPanel } from './SmartPanel';
 import { useHistory } from './useHistory';
+import { useWorkspaceAutosave } from './useWorkspaceAutosave';
 
 const TABS = [
   { key: 'bag', name: '痛包底板', icon: PanelTop },
@@ -27,22 +29,92 @@ type Tab = typeof TABS[number]['key'];
 
 const localFile = /\.(png|jpe?g|webp)$/i;
 
+interface InitialWorkspace extends BoardSnapshot {
+  imagesByUrl: Map<string, Blob>;
+  canPersist: boolean;
+}
+
+function registerImage(imagesByUrl: Map<string, Blob>, image: Blob) {
+  const url = URL.createObjectURL(image);
+  imagesByUrl.set(url, image);
+  return url;
+}
+
+function restoreWorkspace(
+  { art: savedArt, draft }: LocalWorkspace, imagesByUrl: Map<string, Blob>, canPersist: boolean,
+): InitialWorkspace {
+  const availableArt = new Map(SAMPLE_ART.map((asset) => [asset.id, asset]));
+  for (const asset of savedArt) {
+    if ('image' in asset) {
+      const { image, ...metadata } = asset;
+      availableArt.set(asset.id, { ...metadata, url: registerImage(imagesByUrl, image) });
+    } else {
+      availableArt.set(asset.id, asset);
+    }
+  }
+
+  const art: Art[] = [];
+  for (const id of draft?.artOrder ?? []) {
+    const asset = availableArt.get(id);
+    if (!asset) continue;
+    art.push(asset);
+    availableArt.delete(id);
+  }
+  art.push(...availableArt.values());
+
+  const savedBackground = draft?.background ?? null;
+  const background = savedBackground instanceof Blob ? registerImage(imagesByUrl, savedBackground) : savedBackground;
+  return {
+    board: draft ? { ...draft.board, background } : initialBoard,
+    art, zoom: draft?.zoom ?? 1, activeArt: draft?.activeArt ?? SAMPLE_ART[0].id, spec: draft?.spec ?? SPECS[0],
+    imagesByUrl, canPersist,
+  };
+}
+
 export function App() {
-  const { board, commit, undo, redo, canUndo, canRedo } = useHistory(initialBoard);
-  const [zoom, setZoom] = useState(1);
+  const [workspace, setWorkspace] = useState<InitialWorkspace>();
+
+  useEffect(() => {
+    const imagesByUrl = new Map<string, Blob>();
+    let active = true;
+    async function load() {
+      try {
+        const saved = await readLocalWorkspace();
+        if (active) setWorkspace(restoreWorkspace(saved, imagesByUrl, true));
+      } catch {
+        if (active) setWorkspace(restoreWorkspace({ art: [] }, imagesByUrl, false));
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      for (const url of imagesByUrl.keys()) URL.revokeObjectURL(url);
+      imagesByUrl.clear();
+    };
+  }, []);
+
+  if (!workspace) return <p className="toast" role="status">正在加载本地工作区…</p>;
+  return <Studio initial={workspace} />;
+}
+
+function Studio({ initial }: { initial: InitialWorkspace }) {
+  const { imagesByUrl } = initial;
+  const { board, commit, undo, redo, canUndo, canRedo } = useHistory(initial.board);
+  const [zoom, setZoom] = useState(initial.zoom);
   const [tab, setTab] = useState<Tab>('bag');
   const [drawer, setDrawer] = useState(false);
-  const [art, setArt] = useState<Art[]>(SAMPLE_ART);
-  const [activeArt, setActiveArt] = useState(SAMPLE_ART[0].id);
-  const [spec, setSpec] = useState<Spec>(SPECS[0]);
+  const [art, setArt] = useState(initial.art);
+  const [activeArt, setActiveArt] = useState(initial.activeArt);
+  const [spec, setSpec] = useState(initial.spec);
   const [selectedId, setSelectedId] = useState<string>();
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(initial.canPersist ? '' : '本地存储暂不可用，刷新页面可重试。');
   const stageRef = useRef<HTMLElement>(null);
-  const imagesByUrl = useRef(new Map<string, Blob>());
   const [modal, setModal] = useState<'activation' | 'clear' | 'tally' | 'export' | 'batch-crop' | 'save-board' | 'library'>();
   const [template, setTemplate] = useState<DollTemplate>();
   const { isActivated, activate } = useActivation();
   const pending = useRef<() => void>();
+
+  useWorkspaceAutosave({ board, art, zoom, activeArt, spec }, imagesByUrl, initial.canPersist, setMessage);
 
   function closeModal() {
     pending.current = undefined;
@@ -60,13 +132,6 @@ export function App() {
   const selected = board.pieces.find(({ id }) => id === selectedId);
   const outside = board.pieces.filter((piece) => outsideSafe(piece, board)).length;
 
-  useEffect(() => {
-    const retained = imagesByUrl.current;
-    return () => {
-      for (const url of retained.keys()) URL.revokeObjectURL(url);
-      retained.clear();
-    };
-  }, []);
   useEffect(() => {
     if (!message) return;
     const timeout = window.setTimeout(() => setMessage(''), 3500);
@@ -92,13 +157,11 @@ export function App() {
   }
 
   function storeFile(file: Blob) {
-    const url = URL.createObjectURL(file);
-    imagesByUrl.current.set(url, file);
-    return url;
+    return registerImage(imagesByUrl, file);
   }
 
   async function readImage(url: string) {
-    const local = imagesByUrl.current.get(url);
+    const local = imagesByUrl.get(url);
     if (local) return local;
     const response = await fetch(url);
     if (!response.ok) throw new Error('Could not read the image');
@@ -109,7 +172,7 @@ export function App() {
     const existing = new Map(art.map((asset) => [asset.id, asset]));
     const restored = design.art.map(({ image, ...asset }) => {
       const current = existing.get(asset.id);
-      if (current && imagesByUrl.current.has(current.url)) return current;
+      if (current && imagesByUrl.has(current.url)) return current;
       return { ...asset, url: storeFile(image) };
     });
     const restoredIds = new Set(restored.map(({ id }) => id));
@@ -145,7 +208,7 @@ export function App() {
         return { id: makeId(), name: file.name.replace(localFile, ''), url };
       } catch {
         URL.revokeObjectURL(url);
-        imagesByUrl.current.delete(url);
+        imagesByUrl.delete(url);
         return null;
       }
     }));
