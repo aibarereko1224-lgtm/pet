@@ -320,6 +320,11 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
     setDrawer(false);
   }
 
+  function toggleSettingsDrawer() {
+    setDrawer(!drawer);
+    if (drawer) requestAnimationFrame(() => stageRef.current?.scrollIntoView({ block: 'nearest' }));
+  }
+
   const groups = new Map<string, TallyLine>();
   for (const piece of board.pieces) {
     const key = `${piece.artId}-${piece.width}-${piece.height}-${piece.shape}-${piece.kind ?? ''}`;
@@ -369,11 +374,15 @@ function Studio({ initial }: { initial: InitialWorkspace }) {
         <div className="studio">
           <aside className={`panel settings ${drawer ? 'drawer-open' : ''}`} aria-label="排版设置">
             <div className="panel-title"><LayoutGrid size={17} /><h2>排版设置</h2></div>
+            <button type="button" className="settings-drawer-toggle" aria-expanded={drawer} aria-controls="settings-body"
+              aria-label={drawer ? '收起排版设置，预览画布' : '展开排版设置'} onClick={toggleSettingsDrawer}>
+              <span><ChevronDown size={17} aria-hidden="true" /></span>
+            </button>
             <nav className="tabs" aria-label="排版设置分类">
               {TABS.map(({ key, name, icon: Icon }) => <button key={key} aria-pressed={tab === key} data-active={tab === key}
                 onClick={() => { setTab(key); setDrawer((shown) => tab !== key || !shown); }}><Icon size={15} />{name}</button>)}
             </nav>
-            <div className="settings-body">{renderSettings()}</div>
+            <div id="settings-body" className="settings-body">{renderSettings()}</div>
           </aside>
           <Stage board={board} art={art} selected={selected} zoom={zoom} stageRef={stageRef} onZoom={setZoom} onSave={() => setModal('save-board')}
             onSelect={setSelectedId} onMove={move}
