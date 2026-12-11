@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
-import { ChevronDown, Grid3X3, Scan, Scissors, X } from 'lucide-react';
+import { Check, ChevronDown, Grid3X3, Minus, Plus, Scan, Scissors, X } from 'lucide-react';
 import { Dialog } from './Dialogs';
-import { ImageUpload, NumberField } from './Panels';
+import { ImageUpload } from './Panels';
 import { clamp, describeSpec, makeId, SPECS } from './model';
 import type { Spec } from './model';
-import { cropToPng, fitGrid, freeRect, gridCells, gridLimits, maxFreeSize } from './crop';
-import type { CropGrid, CropRect, FreeCrop, ImageSize, Point } from './crop';
+import { cropToPng, freeRect, gridCells, maxFreeSize, moveCrop, resizeGridFrame } from './crop';
+import type { CropGrid, CropRect, FreeCrop, ImageSize, Point, ResizeDirection } from './crop';
 
 interface CropSource extends ImageSize {
   image: HTMLImageElement;
@@ -22,18 +22,43 @@ export interface CropBatch {
 
 type CropMode = 'grid' | 'free';
 
+type DragAction =
+  | { type: 'resize'; frame: CropRect; direction: ResizeDirection; minimum: ImageSize }
+  | { type: 'move-grid'; frame: CropRect }
+  | { type: 'move-cell'; cell: ReturnType<typeof gridCells>[number]; frame: CropRect }
+  | { type: 'toggle-cell'; id: string }
+  | { type: 'move-free'; id: string; center: Point }
+  | { type: 'add-free' };
+
 interface Drag {
   pointer: number;
   client: Point;
   point: Point;
-  origin: Point;
-  target?: string;
+  action: DragAction;
   moved: boolean;
 }
 
 const initialGrid: CropGrid = {
-  rows: 2, columns: 2, margin: 0, rowGap: 0, columnGap: 0, offset: { x: 0, y: 0 },
+  rows: 2, columns: 2, frame: { x: 0, y: 0, width: 0, height: 0 }, size: 90, offsets: {},
 };
+
+const gridHandles: { name: string; direction: ResizeDirection }[] = [
+  { name: 'nw', direction: { x: -1, y: -1 } }, { name: 'n', direction: { x: 0, y: -1 } },
+  { name: 'ne', direction: { x: 1, y: -1 } }, { name: 'e', direction: { x: 1, y: 0 } },
+  { name: 'se', direction: { x: 1, y: 1 } }, { name: 's', direction: { x: 0, y: 1 } },
+  { name: 'sw', direction: { x: -1, y: 1 } }, { name: 'w', direction: { x: -1, y: 0 } },
+];
+
+function GridCount({ label, value, onStep }: { label: string; value: number; onStep: (delta: number) => void }) {
+  return (
+    <div className="crop-stepper" role="group" aria-label={label}>
+      <span>{label}</span>
+      <button type="button" aria-label={`减少${label}`} disabled={value <= 1} onClick={() => onStep(-1)}><Minus size={16} /></button>
+      <output>{value}</output>
+      <button type="button" aria-label={`增加${label}`} disabled={value >= 8} onClick={() => onStep(1)}><Plus size={16} /></button>
+    </div>
+  );
+}
 
 function rectStyle(rect: CropRect, container: ImageSize): CSSProperties {
   return {
@@ -62,7 +87,7 @@ export function BatchCropModal({ onClose, onComplete }: {
   const drag = useRef<Drag>();
   const job = useRef(0);
   const spec = SPECS[specIndex];
-  const cells = source ? gridCells(source, grid, spec) : [];
+  const cells = source && mode === 'grid' ? gridCells(grid, spec) : [];
   const selectionRects = source ? selections.map((selection) => ({ ...selection, rect: freeRect(selection, source, spec) })) : [];
   const active = selectionRects.find(({ id }) => id === selected);
   const maxSize = source ? maxFreeSize(source, spec) : 1;
@@ -70,7 +95,7 @@ export function BatchCropModal({ onClose, onComplete }: {
   const nextSize = clamp(lastSize ?? Math.round(maxSize / 3), minSize, maxSize);
   const activeSize = active ? Math.round(Math.max(active.rect.width, active.rect.height)) : nextSize;
   const regions = mode === 'grid'
-    ? cells.filter(({ row, column }) => !skipped.has(`${row}:${column}`)).map(({ crop }) => crop)
+    ? cells.filter(({ id }) => !skipped.has(id)).map(({ crop }) => crop)
     : selectionRects.map(({ rect }) => rect);
 
   useEffect(() => () => { job.current++; }, []);
@@ -98,8 +123,8 @@ export function BatchCropModal({ onClose, onComplete }: {
       const name = file.name.replace(/\.[^.]+$/, '') || '批切柄图';
       const next = { image, url, name, width, height };
       setSource(next);
-      setGrid((current) => fitGrid(next, {
-        ...current, margin: Math.round(Math.min(width, height) * 0.025), rowGap: 0, columnGap: 0, offset: { x: 0, y: 0 },
+      setGrid(({ rows, columns }) => ({
+        ...initialGrid, rows, columns, frame: { x: width * 0.04, y: height * 0.04, width: width * 0.92, height: height * 0.92 },
       }));
       setSkipped(new Set());
       setSelections([]);
@@ -114,9 +139,8 @@ export function BatchCropModal({ onClose, onComplete }: {
     }
   }
 
-  function updateGrid(fields: Partial<CropGrid>) {
-    if (source) setGrid((current) => fitGrid(source, { ...current, ...fields }));
-    else setGrid((current) => ({ ...current, ...fields }));
+  function changeGridCount(field: 'rows' | 'columns', delta: number) {
+    setGrid((current) => ({ ...current, [field]: clamp(current[field] + delta, 1, 8) }));
   }
 
   function toggleCell(id: string) {
@@ -166,24 +190,52 @@ export function BatchCropModal({ onClose, onComplete }: {
     return () => element.removeEventListener('wheel', wheel);
   });
 
-  function imagePoint(event: PointerEvent<HTMLDivElement>): Point {
-    const rect = event.currentTarget.getBoundingClientRect();
+  function imagePoint(event: PointerEvent<HTMLDivElement>, image: ImageSize, rect: DOMRect): Point {
     return {
-      x: (event.clientX - rect.left) * source!.width / rect.width,
-      y: (event.clientY - rect.top) * source!.height / rect.height,
+      x: (event.clientX - rect.left) * image.width / rect.width,
+      y: (event.clientY - rect.top) * image.height / rect.height,
     };
   }
 
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
     if (!source || status !== 'ready' || event.button !== 0 || drag.current || !(event.target instanceof Element)) return;
-    if (event.target.closest('.crop-remove')) return;
-    const hit = event.target.closest<HTMLElement>('[data-crop-id]')?.dataset.cropId;
-    const previous = selectionRects.find((item) => item.id === hit)?.rect;
-    if (mode === 'free' && hit) focusSelection(hit);
+    const target = event.target;
+    if (target.closest('.crop-remove')) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const hit = target.closest<HTMLElement>('[data-crop-id]')?.dataset.cropId;
+    let action: DragAction;
+    if (mode === 'grid') {
+      const handle = target.closest<HTMLElement>('[data-grid-handle]')?.dataset.gridHandle;
+      const direction = gridHandles.find(({ name }) => name === handle)?.direction;
+      const mark = target.closest<HTMLElement>('[data-cell-mark]')?.dataset.cellMark;
+      const cell = cells.find(({ id }) => id === hit);
+      if (direction) {
+        action = { type: 'resize', frame: grid.frame, direction, minimum: {
+          width: Math.min(grid.frame.width, 64 * source.width / rect.width),
+          height: Math.min(grid.frame.height, 64 * source.height / rect.height),
+        } };
+      } else if (mark) {
+        action = { type: 'toggle-cell', id: mark };
+      } else if (cell) {
+        action = { type: 'move-cell', cell, frame: grid.frame };
+      } else if (target.closest('.crop-grid-frame')) {
+        action = { type: 'move-grid', frame: grid.frame };
+      } else {
+        return;
+      }
+    } else {
+      const selection = selectionRects.find(({ id }) => id === hit);
+      if (selection) {
+        focusSelection(selection.id);
+        const { x, y, width, height } = selection.rect;
+        action = { type: 'move-free', id: selection.id, center: { x: x + width / 2, y: y + height / 2 } };
+      } else {
+        action = { type: 'add-free' };
+      }
+    }
     drag.current = {
-      pointer: event.pointerId, client: { x: event.clientX, y: event.clientY }, point: imagePoint(event),
-      origin: previous ? { x: previous.x + previous.width / 2, y: previous.y + previous.height / 2 } : grid.offset,
-      target: hit, moved: false,
+      pointer: event.pointerId, client: { x: event.clientX, y: event.clientY }, point: imagePoint(event, source, rect),
+      action, moved: false,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -191,31 +243,55 @@ export function BatchCropModal({ onClose, onComplete }: {
   function pointerMove(event: PointerEvent<HTMLDivElement>) {
     const current = drag.current;
     if (!source || !current || event.pointerId !== current.pointer) return;
-    if (!current.moved && Math.hypot(event.clientX - current.client.x, event.clientY - current.client.y) < 5) return;
+    if (!current.moved && Math.hypot(event.clientX - current.client.x, event.clientY - current.client.y) <= 5) return;
     current.moved = true;
-    const nextPoint = imagePoint(event);
-    const position = { x: current.origin.x + nextPoint.x - current.point.x, y: current.origin.y + nextPoint.y - current.point.y };
-    if (mode === 'grid') {
-      updateGrid({ offset: position });
-    } else if (current.target) {
-      setSelections((existing) => existing.map((item) => {
-        if (item.id !== current.target) return item;
-        const rect = freeRect({ ...item, center: position }, source, spec);
-        return { ...item, center: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } };
-      }));
+    const { action } = current;
+    const point = imagePoint(event, source, event.currentTarget.getBoundingClientRect());
+    const delta = { x: point.x - current.point.x, y: point.y - current.point.y };
+    switch (action.type) {
+      case 'resize': {
+        const frame = resizeGridFrame(action.frame, source, delta, action.direction, action.minimum);
+        setGrid((existing) => ({ ...existing, frame }));
+        break;
+      }
+      case 'move-grid': {
+        const frame = moveCrop(action.frame, { x: 0, y: 0, width: source.width, height: source.height }, delta);
+        setGrid((existing) => ({ ...existing, frame }));
+        break;
+      }
+      case 'move-cell': {
+        const { id, bounds, crop } = action.cell;
+        const rect = moveCrop(crop, action.frame, delta);
+        const offset = {
+          x: (rect.x + rect.width / 2 - bounds.x) / bounds.width - 0.5,
+          y: (rect.y + rect.height / 2 - bounds.y) / bounds.height - 0.5,
+        };
+        setGrid((existing) => ({ ...existing, offsets: { ...existing.offsets, [id]: offset } }));
+        break;
+      }
+      case 'move-free': {
+        const center = { x: action.center.x + delta.x, y: action.center.y + delta.y };
+        setSelections((existing) => existing.map((item) => {
+          if (item.id !== action.id) return item;
+          const rect = freeRect({ ...item, center }, source, spec);
+          return { ...item, center: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } };
+        }));
+        break;
+      }
     }
   }
 
   function pointerEnd(event: PointerEvent<HTMLDivElement>, cancelled = false) {
     const current = drag.current;
-    if (!current || current.pointer !== event.pointerId) return;
+    if (!source || !current || current.pointer !== event.pointerId) return;
+    if (!cancelled) pointerMove(event);
     drag.current = undefined;
     if (cancelled || current.moved) return;
-    if (mode === 'grid' && current.target) toggleCell(current.target);
-    if (mode === 'free' && !current.target) {
+    if (current.action.type === 'toggle-cell') toggleCell(current.action.id);
+    if (current.action.type === 'add-free') {
       const id = makeId();
       const item = { id, center: current.point, size: nextSize };
-      const rect = freeRect(item, source!, spec);
+      const rect = freeRect(item, source, spec);
       setSelections((existing) => [...existing, { ...item, center: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } }]);
       setSelected(id);
       setLastSize(nextSize);
@@ -242,18 +318,15 @@ export function BatchCropModal({ onClose, onComplete }: {
     }
   }
 
-  const limits = source ? gridLimits(source, grid) : undefined;
   const shapeClass = spec.shape === 'circle' ? ' crop-circle' : '';
+  const gridSizeLabel = spec.shape === 'circle' ? '圆形大小' : '裁切框大小';
 
   return (
     <Dialog title="一图批切吧唧" onClose={onClose} className="crop-dialog">
       <div className="dialog-body crop-body">
         <fieldset className="crop-controls" disabled={status !== 'ready'}>
           <div className="crop-top">
-            <div className="crop-source-field">
-              <ImageUpload label={source ? '更换原图' : '选择原图'} onFiles={(files) => void chooseSource(files)} compact />
-              {source && <small title={source.name}>{source.name} · {source.width} × {source.height} px</small>}
-            </div>
+            <ImageUpload label={source ? '更换原图' : '选择原图'} onFiles={(files) => void chooseSource(files)} compact />
             <label className="field-label">绑定谷子规格
               <span className="select-field">
                 <select value={specIndex} onChange={(event) => setSpecIndex(Number(event.target.value))}>
@@ -270,11 +343,8 @@ export function BatchCropModal({ onClose, onComplete }: {
           </div>
           {mode === 'grid' ? (
             <div className="crop-grid-fields">
-              <NumberField live label="行数" unit="" value={grid.rows} min={1} max={8} onChange={(rows) => updateGrid({ rows })} />
-              <NumberField live label="列数" unit="" value={grid.columns} min={1} max={8} onChange={(columns) => updateGrid({ columns })} />
-              <NumberField live label="外边距" unit="px" value={grid.margin} min={0} max={limits?.margin ?? 0} onChange={(margin) => updateGrid({ margin })} />
-              <NumberField live label="行间距" unit="px" value={grid.rowGap} min={0} max={limits?.rowGap ?? 0} onChange={(rowGap) => updateGrid({ rowGap })} />
-              <NumberField live label="列间距" unit="px" value={grid.columnGap} min={0} max={limits?.columnGap ?? 0} onChange={(columnGap) => updateGrid({ columnGap })} />
+              <GridCount label="行数" value={grid.rows} onStep={(delta) => changeGridCount('rows', delta)} />
+              <GridCount label="列数" value={grid.columns} onStep={(delta) => changeGridCount('columns', delta)} />
             </div>
           ) : (
             <label className="spacing crop-size">
@@ -284,28 +354,37 @@ export function BatchCropModal({ onClose, onComplete }: {
             </label>
           )}
         </fieldset>
-        {source ? (
+        {source && (
           <>
-            <p className="crop-instructions">{mode === 'grid'
-              ? '拖动可平移整组网格，外边距决定可移动范围。点按格子可跳过或恢复裁切。'
-              : '点按原图添加选区，拖动移动，用滑块或滚轮调整大小。新选区会沿用上次大小。'}</p>
-            <div className="crop-preview">
-              <div className="crop-image" ref={preview} style={{ width: Math.min(source.width, 440 * source.width / source.height) }}
+            <div className="crop-preview" data-mode={mode}>
+              <div className="crop-image" ref={preview}
+                style={{ width: `min(${source.width}px, calc(var(--crop-preview-height) * ${source.width / source.height}))` }}
                 onPointerDown={pointerDown} onPointerMove={pointerMove}
                 onPointerUp={(event) => pointerEnd(event)} onPointerCancel={(event) => pointerEnd(event, true)}
                 onLostPointerCapture={(event) => pointerEnd(event, true)}>
                 <img src={source.url} width={source.width} height={source.height} alt="待裁切原图" draggable={false} />
-                {mode === 'grid' ? cells.map(({ row, column, bounds, crop }) => {
-                  const id = `${row}:${column}`;
-                  const included = !skipped.has(id);
-                  const withinCell = { ...crop, x: crop.x - bounds.x, y: crop.y - bounds.y };
-                  return <button type="button" key={id} className="crop-cell" data-crop-id={id} style={rectStyle(bounds, source)}
-                    disabled={status !== 'ready'} aria-label={`第 ${row + 1} 行第 ${column + 1} 列`} aria-pressed={included}
-                    onClick={(event) => { if (event.detail === 0) toggleCell(id); }}>
-                    <span className={`crop-outline${shapeClass}`} style={rectStyle(withinCell, bounds)} />
-                    <span className="crop-cell-mark" aria-hidden="true">{included ? '✓' : '×'}</span>
-                  </button>;
-                }) : selectionRects.map(({ id, rect }, index) => (
+                {mode === 'grid' ? (
+                  <>
+                    <div className="crop-grid-frame" style={rectStyle(grid.frame, source)} aria-hidden="true">
+                      {gridHandles.map(({ name, direction }) => (
+                        <span key={name} className="crop-grid-handle" data-grid-handle={name} data-x={direction.x} data-y={direction.y} />
+                      ))}
+                    </div>
+                    {cells.map(({ id, row, column, bounds, crop }) => {
+                      const included = !skipped.has(id);
+                      return <div key={id} className="crop-grid-cell" data-included={included}>
+                        <div className="crop-cell-bounds" style={rectStyle(bounds, source)}>
+                          <button type="button" className="crop-cell-mark" data-cell-mark={id} aria-pressed={included}
+                            aria-label={`裁切第 ${row + 1} 行第 ${column + 1} 列`} disabled={status !== 'ready'}
+                            onClick={(event) => { if (event.detail === 0) toggleCell(id); }}>
+                            {included ? <Check size={12} /> : <X size={12} />}
+                          </button>
+                        </div>
+                        <div className={`crop-grid-crop crop-outline${shapeClass}`} data-crop-id={id} style={rectStyle(crop, source)} />
+                      </div>;
+                    })}
+                  </>
+                ) : selectionRects.map(({ id, rect }, index) => (
                   <div key={id} className="crop-selection" data-active={selected === id} style={rectStyle(rect, source)}>
                     <button type="button" className={`crop-free-frame crop-outline${shapeClass}`} data-crop-id={id}
                       aria-label={`选区 ${index + 1}`} aria-pressed={selected === id} disabled={status !== 'ready'}
@@ -316,13 +395,21 @@ export function BatchCropModal({ onClose, onComplete }: {
                 ))}
               </div>
             </div>
+            {mode === 'grid' && <label className="crop-grid-size">
+              <span>{gridSizeLabel}</span>
+              <input type="range" min={20} max={100} value={grid.size} disabled={status !== 'ready'}
+                onChange={(event) => {
+                  const size = Number(event.target.value);
+                  setGrid((current) => ({ ...current, size }));
+                }} />
+            </label>}
           </>
-        ) : <div className="crop-empty"><Scan size={23} />选择一张合集图或实物合照开始裁切</div>}
+        )}
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="crop-footer">
-          <small>{status === 'loading' ? '正在读取原图…' : '图片仅在当前浏览器处理'}</small>
+          {status === 'loading' && <small role="status">正在读取原图…</small>}
           <button type="button" className="primary" disabled={status !== 'ready' || !regions.length} onClick={() => void cropBatch()}>
-            <Scissors size={16} />{status === 'cropping' ? '正在批量裁切…' : `一键切出并加入柄图库 (${regions.length}个)`}
+            <Scissors size={16} />{status === 'cropping' ? '正在裁切…' : `裁切并加入柄图库（${regions.length}）`}
           </button>
         </div>
       </div>

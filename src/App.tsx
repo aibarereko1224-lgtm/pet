@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CircleHelp, Download, FolderOpen, Image, Layers3, LayoutGrid, LockKeyhole, PanelTop, ShoppingBag, Sparkles } from 'lucide-react';
+import { ChevronDown, CircleHelp, Download, FolderOpen, Image, Layers3, LayoutGrid, PanelTop, ShoppingBag, Sparkles } from 'lucide-react';
 import { Stage } from './Board';
 import { BatchCropModal } from './BatchCropModal';
 import type { CropBatch } from './BatchCropModal';
@@ -260,9 +260,8 @@ export function App() {
     onBatchCrop={() => setModal('batch-crop')} />;
   const renderSettings = () => {
     if (tab === 'art') return <div className="panel-content">
-      <section className="control-section"><h3>谷子规格</h3><SpecControls spec={spec} setSpec={setSpec} />
-        <p className="help-text">点击柄图库中的图片，把谷子添加到画布中心。</p>
-      </section><div className="mobile-gallery">{gallery}</div>
+      <section className="control-section"><h3>谷子规格</h3><SpecControls spec={spec} setSpec={setSpec} /></section>
+      <div className="mobile-gallery">{gallery}</div>
     </div>;
     if (tab === 'layout') return <SmartPanel art={art} active={activeArt} spec={spec} setSpec={setSpec} onPick={setActiveArt}
       onFill={(mode, spacing) => requireActivation(() => applyFill(mode, spacing))}
@@ -286,10 +285,7 @@ export function App() {
         </div>
       </header>
       <main className="page">
-        <div className="intro">
-          <div><h1>痛包排版工作室</h1><p>按真实尺寸摆放你的柄图，扎包前先看看效果。</p></div>
-          <span className="privacy"><LockKeyhole size={14} /> 纯本地处理</span>
-        </div>
+        <h1 className="intro-title">痛包排版工作室</h1>
         <div className="studio">
           <aside className={`panel settings ${drawer ? 'drawer-open' : ''}`} aria-label="排版设置">
             <div className="panel-title"><LayoutGrid size={17} /><h2>排版设置</h2></div>

@@ -16,10 +16,14 @@ export interface CropRect extends Point, ImageSize {}
 export interface CropGrid {
   rows: number;
   columns: number;
-  margin: number;
-  rowGap: number;
-  columnGap: number;
-  offset: Point;
+  frame: CropRect;
+  size: number;
+  offsets: Record<string, Point>;
+}
+
+export interface ResizeDirection {
+  x: -1 | 0 | 1;
+  y: -1 | 0 | 1;
 }
 
 export interface FreeCrop {
@@ -28,42 +32,45 @@ export interface FreeCrop {
   size: number;
 }
 
-export function gridLimits(image: ImageSize, grid: CropGrid) {
-  const { width, height } = image;
-  const { rows, columns, margin } = grid;
+export function moveCrop(rect: CropRect, bounds: CropRect, delta: Point): CropRect {
   return {
-    margin: Math.max(0, Math.floor(Math.min((width - columns) / 2, (height - rows) / 2))),
-    rowGap: rows > 1 ? Math.max(0, Math.floor((height - 2 * margin - rows) / (rows - 1))) : 0,
-    columnGap: columns > 1 ? Math.max(0, Math.floor((width - 2 * margin - columns) / (columns - 1))) : 0,
+    ...rect,
+    x: clamp(rect.x + delta.x, bounds.x, bounds.x + Math.max(0, bounds.width - rect.width)),
+    y: clamp(rect.y + delta.y, bounds.y, bounds.y + Math.max(0, bounds.height - rect.height)),
   };
 }
 
-export function fitGrid(image: ImageSize, grid: CropGrid): CropGrid {
-  const margin = clamp(grid.margin, 0, gridLimits(image, grid).margin);
-  const limits = gridLimits(image, { ...grid, margin });
+export function resizeGridFrame(frame: CropRect, image: ImageSize, delta: Point, direction: ResizeDirection, minimum: ImageSize): CropRect {
+  const right = frame.x + frame.width;
+  const bottom = frame.y + frame.height;
+  const left = direction.x < 0 ? clamp(frame.x + delta.x, 0, right - minimum.width) : frame.x;
+  const top = direction.y < 0 ? clamp(frame.y + delta.y, 0, bottom - minimum.height) : frame.y;
   return {
-    ...grid, margin,
-    rowGap: clamp(grid.rowGap, 0, limits.rowGap),
-    columnGap: clamp(grid.columnGap, 0, limits.columnGap),
-    offset: { x: clamp(grid.offset.x, -margin, margin), y: clamp(grid.offset.y, -margin, margin) },
+    x: left,
+    y: top,
+    width: direction.x > 0 ? clamp(right + delta.x, left + minimum.width, image.width) - left : right - left,
+    height: direction.y > 0 ? clamp(bottom + delta.y, top + minimum.height, image.height) - top : bottom - top,
   };
 }
 
-export function gridCells(image: ImageSize, grid: CropGrid, spec: Spec) {
-  const { rows, columns, margin, rowGap, columnGap, offset } = grid;
-  const width = (image.width - 2 * margin - (columns - 1) * columnGap) / columns;
-  const height = (image.height - 2 * margin - (rows - 1) * rowGap) / rows;
+export function gridCells(grid: CropGrid, spec: Spec) {
+  const { rows, columns, frame, size, offsets } = grid;
+  const width = frame.width / columns;
+  const height = frame.height / rows;
+  const scale = Math.min(width / spec.width, height / spec.height) * size / 100;
+  const cropWidth = spec.width * scale;
+  const cropHeight = spec.height * scale;
   return Array.from({ length: rows * columns }, (_, index) => {
     const row = Math.floor(index / columns);
     const column = index % columns;
-    const x = margin + offset.x + column * (width + columnGap);
-    const y = margin + offset.y + row * (height + rowGap);
-    const scale = Math.min(width / spec.width, height / spec.height);
-    const cropWidth = spec.width * scale;
-    const cropHeight = spec.height * scale;
+    const id = `${row}:${column}`;
+    const x = frame.x + column * width;
+    const y = frame.y + row * height;
+    const offset = offsets[id];
+    const centered = { x: x + (width - cropWidth) / 2, y: y + (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
     return {
-      row, column, bounds: { x, y, width, height },
-      crop: { x: x + (width - cropWidth) / 2, y: y + (height - cropHeight) / 2, width: cropWidth, height: cropHeight },
+      id, row, column, bounds: { x, y, width, height },
+      crop: moveCrop(centered, frame, { x: (offset?.x ?? 0) * width, y: (offset?.y ?? 0) * height }),
     };
   });
 }
